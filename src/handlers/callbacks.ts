@@ -9,7 +9,7 @@ import { aiHelp } from './aiChat';
 import { luckyHome, luckyAdmin, luckyCount, luckyList, luckyDraw, luckyRedraw, luckyWinners, luckyShip, luckyHistory } from './lucky';
 import { cmdHelp } from './commands';
 import { adminPanel, cmdStats, cmdReload } from './admin';
-import { adsPanel, adsPreview, adsPush, adsEdit } from './ads';
+import { adsPanel, adsPreview, adsPush, adsEdit, adsAutoToggle } from './ads';
 import { mainKeyboard, mainMenuText } from './menu';
 
 /** 行内按钮回调总入口 */
@@ -95,6 +95,7 @@ export async function handleCallback(ctx: Ctx): Promise<void> {
       else if (op === 'push') await adsPush(ctx);
       else if (op === 'preview') await adsPreview(ctx);
       else if (op === 'edit') await adsEdit(ctx);
+      else if (op === 'auto') await adsAutoToggle(ctx);
       break;
     }
     default:

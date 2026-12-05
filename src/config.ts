@@ -9,7 +9,7 @@ export interface BotConfig {
   tools: { enabled: string[]; moreTools: { label: string; url: string; }[]; };
   tutorials: { channelUrl: string; categories: string[]; };
   youtube: { channelUrl: string; announceChatId: string; };
-  ads: { enabled: boolean; text: string; announceChatId: string; };
+  ads: { enabled: boolean; text: string; announceChatId: string; autoPush: boolean; };
   lucky: { enabled: boolean; prize: string; winners: number; drawDay: number; note: string; announceChatId: string; };
   limits: { maxTextLen: number; };
 }
@@ -41,7 +41,7 @@ export const DEFAULT_CONFIG: BotConfig = {
     channelUrl: 'https://www.youtube.com/@DECODING-w7d',
     announceChatId: '',
   },
-  ads: { enabled: true, text: '', announceChatId: '' },
+  ads: { enabled: true, text: '', announceChatId: '', autoPush: true },
 
   lucky: { enabled: true, prize: '充电器', winners: 2, drawDay: 1, note: '当月签到满 5 天即自动获得抽奖资格。', announceChatId: '' },
   limits: { maxTextLen: 2000 },

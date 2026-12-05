@@ -2,6 +2,7 @@ import type { Ctx } from '../ctx';
 import type { Env } from '../env';
 import { getConfig, setConfigOverlay, type BotConfig } from '../config';
 import { btn } from '../telegram';
+import { TgBot } from '../telegram';
 import { esc } from '../utils/text';
 import { appendLog } from './admin';
 import type { TgInlineKeyboardButton } from '../telegram-types';
@@ -18,11 +19,32 @@ function targetLabel(cfg: BotConfig): string {
   return '未绑定';
 }
 
+/** 供 Cron 调用：每天自动推送一次 */
+export async function autoPushAd(env: Env): Promise<{ ok: boolean; target?: string; error?: string }> {
+  const cfg = await getConfig(env);
+  if (!cfg.ads.enabled || !cfg.ads.autoPush) return { ok: false, error: '自动推送已关闭' };
+  const target = targetChatId(cfg);
+  const text = cfg.ads.text.trim();
+  if (!target) return { ok: false, error: '未绑定广告群' };
+  if (!text) return { ok: false, error: '未配置广告文案' };
+  try {
+    const bot = new TgBot(env.TELEGRAM_BOT_TOKEN);
+    await bot.sendMessage(target, text, { disable_web_page_preview: false });
+    await appendLog(env, `📣 每日广告自动推送到群 ${target}`);
+    return { ok: true, target };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await appendLog(env, `⚠️ 每日广告推送失败：${msg}`);
+    return { ok: false, target, error: msg };
+  }
+}
+
 function adKeyboard(hasText: boolean): TgInlineKeyboardButton[][] {
   const rows: TgInlineKeyboardButton[][] = [];
   if (hasText) {
     rows.push([btn('📣 立即推送', 'ads:push'), btn('👁 预览', 'ads:preview')]);
   }
+  rows.push([btn('⏱ 自动推送开关', 'ads:auto')]);
   rows.push([btn('✏️ 编辑文案', 'ads:edit')]);
   rows.push([btn('🛠 管理面板', 'ad:panel')]);
   return rows;
@@ -102,6 +124,7 @@ export async function adsPanel(ctx: Ctx): Promise<void> {
     `📣 <b>群广告推送</b>`,
     ``,
     `状态：${cfg.ads.enabled ? '✅ 已启用' : '⛔ 已关闭'}`,
+    `自动推送：${cfg.ads.autoPush ? '✅ 每天 09:00（北京时间）' : '⛔ 已关闭'}`,
     `目标群：${target ? `<code>${esc(target)}</code>（${targetLabel(cfg)}）` : '未绑定'}`,
     `文案：${text ? `已配置（${text.length} 字）` : '未配置'}`,
     ``,
@@ -109,6 +132,7 @@ export async function adsPanel(ctx: Ctx): Promise<void> {
     ``,
     `操作：`,
     `　<code>/ad set 文案</code>　保存 / 替换文案`,
+    `　<code>/ad auto</code>　开启 / 关闭每日自动推送`,
     `　<code>/ad edit</code>　打开文案编辑窗口`,
     `　<code>/ad preview</code>　预览`,
     `　<code>/ad push</code>　推送到目标群一次`,
@@ -212,6 +236,21 @@ export async function adsClear(ctx: Ctx): Promise<void> {
   await ctx.reply('✅ 广告文案已清空。', { inlineKeyboard: [[btn('⬅ 广告面板', 'ads:show')]] });
 }
 
+/** 开启 / 关闭每日自动推送 */
+export async function adsAutoToggle(ctx: Ctx): Promise<void> {
+  if (!(await ensureAdsAdmin(ctx))) return;
+  const cfg = await getConfig(ctx.env);
+  const next = !cfg.ads.autoPush;
+  await setConfigOverlay(ctx.env, { ads: { ...cfg.ads, autoPush: next } });
+  if (ctx.from) await appendLog(ctx.env, `📣 ${next ? '开启' : '关闭'}每日广告自动推送 by ${ctx.from.id}`);
+  await ctx.reply(
+    next
+      ? '✅ 已开启每日自动推送。\n每天北京时间 09:00 自动推送到目标群。'
+      : '⛔ 已关闭每日自动推送。',
+    { inlineKeyboard: [[btn('⬅ 广告面板', 'ads:show')]] }
+  );
+}
+
 /** /ad 总入口 */
 export async function cmdAd(ctx: Ctx): Promise<void> {
   if (!(await ensureAdsAdmin(ctx))) return;
@@ -224,6 +263,7 @@ export async function cmdAd(ctx: Ctx): Promise<void> {
   if (lower === 'preview') return adsPreview(ctx);
   if (lower === 'clear') return adsClear(ctx);
   if (lower === 'edit') return adsEdit(ctx);
+  if (lower === 'auto') return adsAutoToggle(ctx);
   if (lower.startsWith('set ')) return adsSet(ctx, arg.slice(4).trim());
 
   return adsPanel(ctx);

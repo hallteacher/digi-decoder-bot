@@ -5,6 +5,7 @@ import { handleUpdate } from './dispatch';
 import { handleQueueBatch } from './queue';
 import { appendLog } from './handlers/admin';
 import { checkNewVideos } from './handlers/youtube';
+import { autoPushAd } from './handlers/ads';
 import { getConfig } from './config';
 
 // 简易内存缓存：广告配置（KV 读取后缓存，避免每次请求都读 KV）
@@ -55,7 +56,18 @@ export default {
     await handleQueueBatch(batch, env);
   },
 
-  async scheduled(_event: unknown, env: Env): Promise<void> {
+  async scheduled(event: { cron?: string }, env: Env): Promise<void> {
+    // 每天 01:00 UTC（北京时间 09:00）自动推送一次群广告
+    if (event?.cron === '0 1 * * *') {
+      try {
+        await autoPushAd(env);
+      } catch (e) {
+        try {
+          await appendLog(env, `⚠️ 每日广告推送异常：${e instanceof Error ? e.message : String(e)}`);
+        } catch { /* 忽略 */ }
+      }
+    }
+
     // YouTube 新视频检查（每 30 分钟 cron 触发），错误落库不影响其他任务
     try {
       const ytCfg = await (await import('./config')).getConfig(env);
