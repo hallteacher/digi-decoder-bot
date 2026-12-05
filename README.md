@@ -143,6 +143,8 @@
 
 把机器人拉进目标群，在群里发送 **`/ad announce`** 绑定；然后保存文案并推送一次：
 
+> 📖 完整使用教程：[docs/ads-push-usage.md](docs/ads-push-usage.md)
+
 | 命令 | 说明 |
 | --- | --- |
 | `/ad` | 打开广告推送面板（管理面板也有「📣 广告推送」按钮） |
@@ -283,7 +285,7 @@ digi-decodbot/
 │       ├── commands.ts     # 命令表
 │       ├── admin.ts        # 管理面板
 │       └── adminCommands.ts# 管理命令注册
-├── docs/                   # 截图 + 完整教程文档（youtube-auto-push.md 等）
+├── docs/                   # 截图 + 完整教程文档（youtube-auto-push.md、ads-push-usage.md 等）
 ├── migrations/             # D1 建表 SQL
 ├── scripts/set-webhook.mjs # Webhook 绑定脚本
 └── wrangler.jsonc          # Cloudflare 配置（填你的资源 ID）
