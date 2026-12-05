@@ -2,6 +2,7 @@ import type { Ctx } from '../ctx';
 import { getConfig, setConfigOverlay } from '../config';
 import {
   getActiveCampaign,
+  getLatestDrawnCampaign,
   createCampaign,
   getEligibleUsers,
   campaignWinners,
@@ -17,6 +18,28 @@ import { tzOffsetHours } from '../env';
 import { btn } from '../telegram';
 import { esc, fmt } from '../utils/text';
 import type { TgInlineKeyboardButton } from '../telegram-types';
+import type { LuckyCampaignRow } from '../db';
+
+/** 当前进行中活动优先；没有进行中活动时回退到最近一次已开奖活动 */
+async function manageCampaign(ctx: Ctx): Promise<LuckyCampaignRow | null> {
+  return (await getActiveCampaign(ctx.env.DB)) ?? (await getLatestDrawnCampaign(ctx.env.DB));
+}
+
+/** 已开奖活动应使用开奖月份；进行中活动使用当前月份 */
+function campaignMonth(camp: LuckyCampaignRow, currentMonth: string): string {
+  return camp.draw_month ?? currentMonth;
+}
+
+/** 发货目标：优先有中奖者的进行中活动，否则回退到最近一次已开奖活动 */
+async function shippingCampaign(ctx: Ctx): Promise<LuckyCampaignRow | null> {
+  const active = await getActiveCampaign(ctx.env.DB);
+  if (active) {
+    const winners = await campaignWinners(ctx.env.DB, active.id);
+    if (winners.length > 0) return active;
+  }
+  return (await getLatestDrawnCampaign(ctx.env.DB)) ?? active;
+}
+
 
 // ============ 用户面板 ============
 
@@ -32,7 +55,7 @@ export async function luckyHome(ctx: Ctx): Promise<void> {
   const tz = tzOffsetHours(ctx.env);
   const month = localDate(new Date(), tz).slice(0, 7);
   const camp = await getActiveCampaign(ctx.env.DB);
-  const drawnCamp = camp ? null : (await pastCampaigns(ctx.env.DB, 1))[0] ?? null;
+  const drawnCamp = camp ? null : await getLatestDrawnCampaign(ctx.env.DB);
 
   const lines: string[] = [`🎁 <b>幸运粉丝</b>`, ``];
 
@@ -79,24 +102,27 @@ export async function luckyHome(ctx: Ctx): Promise<void> {
 export async function luckyAdmin(ctx: Ctx): Promise<void> {
   const cfg = await getConfig(ctx.env);
   const tz = tzOffsetHours(ctx.env);
-  const month = localDate(new Date(), tz).slice(0, 7);
-  const camp = await getActiveCampaign(ctx.env.DB);
+  const active = await getActiveCampaign(ctx.env.DB);
+  const camp = active ?? (await getLatestDrawnCampaign(ctx.env.DB));
+  const isActive = !!active && !!camp && camp.id === active.id;
+  const currentMonth = localDate(new Date(), tz).slice(0, 7);
+  const month = camp ? campaignMonth(camp, currentMonth) : currentMonth;
 
   const lines: string[] = [`🎁 <b>幸运粉丝管理</b>`, ``];
   if (camp) {
     const eligible = await getEligibleUsers(ctx.env.DB, camp, month);
     lines.push(
-      `🎫 当前活动：<b>${esc(camp.title)}</b>`,
+      `🎫 ${isActive ? '进行中活动' : '已开奖活动'}：<b>${esc(camp.title)}</b>`,
       `🏆 奖品：<b>${esc(camp.prize)} × ${camp.winners_count}</b>`,
-      `📌 门槛：当月签到满 ${camp.min_checkins} 天`,
+      `📌 门槛：${month} 签到满 ${camp.min_checkins} 天`,
       `👥 参与人数：<b>${eligible.length}</b>`,
       `📢 公告群：${cfg.lucky.announceChatId ? `<code>${esc(cfg.lucky.announceChatId)}</code>（已绑定）` : '未绑定（在粉丝群发 /lucky announce）'}`,
       ``,
-      `🎲 就绪后点击下方「开奖」`
+      isActive ? `🎲 就绪后点击下方「开奖」` : `✅ 已开奖，可继续补抽 / 查看名单 / 发货`
     );
   } else {
     lines.push(
-      '📭 当前没有进行中的活动。',
+      '📭 当前没有进行中的活动，也没有已开奖活动。',
       '',
       '➕ 发送 /lucky create 创建新活动：',
       '<code>/lucky create 奖品|名额|门槛|活动名称</code>',
@@ -107,7 +133,8 @@ export async function luckyAdmin(ctx: Ctx): Promise<void> {
   const kb: TgInlineKeyboardButton[][] = [];
   if (camp) {
     kb.push([btn('👥 参与人数', 'lk:count'), btn('📋 资格名单', 'lk:list')]);
-    kb.push([btn('🎲 开奖', 'lk:draw'), btn('🔄 补抽', 'lk:redraw')]);
+    if (isActive) kb.push([btn('🎲 开奖', 'lk:draw'), btn('🔄 补抽', 'lk:redraw')]);
+    else kb.push([btn('🔄 补抽', 'lk:redraw')]);
     kb.push([btn('🏆 中奖名单', 'lk:winners'), btn('📦 发货管理', 'lk:ship')]);
   }
   kb.push([btn('📜 历史活动', 'lk:history')]);
@@ -126,23 +153,23 @@ function replyNoCamp(ctx: Ctx): Promise<void> {
 
 /** 参与人数 */
 export async function luckyCount(ctx: Ctx): Promise<void> {
-  const camp = await getActiveCampaign(ctx.env.DB);
+  const camp = await manageCampaign(ctx);
   if (!camp) return replyNoCamp(ctx);
   const tz = tzOffsetHours(ctx.env);
-  const month = localDate(new Date(), tz).slice(0, 7);
+  const month = campaignMonth(camp, localDate(new Date(), tz).slice(0, 7));
   const eligible = await getEligibleUsers(ctx.env.DB, camp, month);
   await ctx.reply(
-    `👥 <b>参与人数</b>\n\n🎫 ${esc(camp.title)}\n符合资格用户：<b>${eligible.length}</b> 人\n（当月签到满 ${camp.min_checkins} 天）`,
+    `👥 <b>参与人数</b>\n\n🎫 ${esc(camp.title)}\n活动月：${month}\n符合资格用户：<b>${eligible.length}</b> 人\n（${month} 签到满 ${camp.min_checkins} 天）`,
     { inlineKeyboard: [[btn('📋 查看名单', 'lk:list'), btn('⬅ 管理', 'lk:admin')]] }
   );
 }
 
 /** 资格名单 */
 export async function luckyList(ctx: Ctx): Promise<void> {
-  const camp = await getActiveCampaign(ctx.env.DB);
+  const camp = await manageCampaign(ctx);
   if (!camp) return replyNoCamp(ctx);
   const tz = tzOffsetHours(ctx.env);
-  const month = localDate(new Date(), tz).slice(0, 7);
+  const month = campaignMonth(camp, localDate(new Date(), tz).slice(0, 7));
   const eligible = await getEligibleUsers(ctx.env.DB, camp, month);
   if (eligible.length === 0) {
     await ctx.reply('📋 暂无符合资格的用户。', { inlineKeyboard: [[btn('⬅ 管理', 'lk:admin')]] });
@@ -153,7 +180,7 @@ export async function luckyList(ctx: Ctx): Promise<void> {
   );
   await ctx.reply(
     [`📋 <b>资格名单</b>（${eligible.length} 人，最多显示 40）`, '', ...rows].join('\n'),
-    { inlineKeyboard: [[btn('🎲 去开奖', 'lk:draw'), btn('⬅ 管理', 'lk:admin')]] }
+    { inlineKeyboard: [[btn(camp.status === 'active' ? '🎲 去开奖' : '🏆 中奖名单', camp.status === 'active' ? 'lk:draw' : 'lk:winners'), btn('⬅ 管理', 'lk:admin')]] }
   );
 }
 
@@ -216,10 +243,15 @@ export async function luckyAnnounce(ctx: Ctx): Promise<void> {
 
 /** 补抽（更换最后一名中奖者） */
 export async function luckyRedraw(ctx: Ctx): Promise<void> {
-  const camp = await getActiveCampaign(ctx.env.DB);
+  const camp = await manageCampaign(ctx);
   if (!camp) return replyNoCamp(ctx);
   const tz = tzOffsetHours(ctx.env);
-  const month = localDate(new Date(), tz).slice(0, 7);
+  const month = campaignMonth(camp, localDate(new Date(), tz).slice(0, 7));
+  const winners = await campaignWinners(ctx.env.DB, camp.id);
+  if (winners.length === 0) {
+    await ctx.reply('⚠️ 该活动尚未开奖，请先执行「开奖」。', { inlineKeyboard: [[btn('⬅ 管理', 'lk:admin')]] });
+    return;
+  }
   const r = await redrawLast(ctx.env.DB, camp, month);
   if (r.added.length === 0) {
     await ctx.reply('⚠️ 补抽失败：没有其他符合资格的用户。', { inlineKeyboard: [[btn('⬅ 管理', 'lk:admin')]] });
@@ -234,12 +266,12 @@ export async function luckyRedraw(ctx: Ctx): Promise<void> {
 
 /** 中奖名单 */
 export async function luckyWinners(ctx: Ctx): Promise<void> {
-  const camp = await getActiveCampaign(ctx.env.DB);
+  const camp = await manageCampaign(ctx);
   if (!camp) return replyNoCamp(ctx);
   const winners = await campaignWinners(ctx.env.DB, camp.id);
   if (winners.length === 0) {
     await ctx.reply('🏆 尚未开奖或暂无中奖者。', {
-      inlineKeyboard: [[btn('🎲 去开奖', 'lk:draw'), btn('⬅ 管理', 'lk:admin')]],
+      inlineKeyboard: [[btn(camp.status === 'active' ? '🎲 去开奖' : '⬅ 管理', camp.status === 'active' ? 'lk:draw' : 'lk:admin')]],
     });
     return;
   }
@@ -254,8 +286,7 @@ export async function luckyWinners(ctx: Ctx): Promise<void> {
 
 /** 发货管理 */
 export async function luckyShip(ctx: Ctx): Promise<void> {
-  const camp = await getActiveCampaign(ctx.env.DB);
-  const target = camp ?? (await pastCampaigns(ctx.env.DB, 1))[0];
+  const target = await shippingCampaign(ctx);
   if (!target) return replyNoCamp(ctx);
   const winners = await campaignWinners(ctx.env.DB, target.id);
   if (winners.length === 0) {
@@ -337,8 +368,7 @@ export async function luckyShipMark(ctx: Ctx, arg: string): Promise<void> {
     await ctx.reply('用法：<code>/lucky ship 用户ID 快递单号/备注</code>');
     return;
   }
-  const camp = await getActiveCampaign(ctx.env.DB);
-  const target = camp ?? (await pastCampaigns(ctx.env.DB, 1))[0];
+  const target = await shippingCampaign(ctx);
   if (!target) return replyNoCamp(ctx);
   const ok = await markShipped(ctx.env.DB, target.id, userId, note);
   await ctx.reply(

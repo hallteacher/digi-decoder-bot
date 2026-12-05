@@ -9,6 +9,7 @@ import { aiHelp } from './aiChat';
 import { luckyHome, luckyAdmin, luckyCount, luckyList, luckyDraw, luckyRedraw, luckyWinners, luckyShip, luckyHistory } from './lucky';
 import { cmdHelp } from './commands';
 import { adminPanel, cmdStats, cmdReload } from './admin';
+import { adsPanel, adsPreview, adsPush, adsEdit } from './ads';
 import { mainKeyboard, mainMenuText } from './menu';
 
 /** 行内按钮回调总入口 */
@@ -19,26 +20,30 @@ export async function handleCallback(ctx: Ctx): Promise<void> {
   const head = data.split(':')[0];
   switch (head) {
     case 'menu':
-      if (data === 'menu:main') await renderMainMenu(ctx);
+      if (data === 'menu:main') {
+        await ctx.answer();
+        await renderMainMenu(ctx);
+      }
       break;
     case 'ck':
-      if (data === 'ck:do') await doCheckin(ctx);
-      else if (data === 'ck:show') await checkinHome(ctx);
-      else if (data === 'ck:month') await checkinMonth(ctx);
+      if (data === 'ck:do') { await ctx.answer(); await doCheckin(ctx); }
+      else if (data === 'ck:show') { await ctx.answer(); await checkinHome(ctx); }
+      else if (data === 'ck:month') { await ctx.answer(); await checkinMonth(ctx); }
       break;
     case 'pt':
-      if (data === 'pt:me') await cmdMe(ctx);
-      else if (data === 'pt:top') await cmdTop(ctx);
+      if (data === 'pt:me') { await ctx.answer(); await cmdMe(ctx); }
+      else if (data === 'pt:top') { await ctx.answer(); await cmdTop(ctx); }
       break;
     case 'in':
-      if (data === 'in:me') await cmdInvite(ctx);
+      if (data === 'in:me') { await ctx.answer(); await cmdInvite(ctx); }
       break;
     case 'hp':
-      if (data === 'hp:show') await cmdHelp(ctx);
+      if (data === 'hp:show') { await ctx.answer(); await cmdHelp(ctx); }
       break;
     case 'lk': {
       const op = data.split(':')[1];
       if (op === 'show' || op === undefined) {
+        await ctx.answer();
         await luckyHome(ctx);
         break;
       }
@@ -47,6 +52,7 @@ export async function handleCallback(ctx: Ctx): Promise<void> {
         await ctx.answer('❌ 无管理员权限', true);
         break;
       }
+      await ctx.answer();
       if (op === 'admin') await luckyAdmin(ctx);
       else if (op === 'count') await luckyCount(ctx);
       else if (op === 'list') await luckyList(ctx);
@@ -61,20 +67,34 @@ export async function handleCallback(ctx: Ctx): Promise<void> {
       await handleToolsCallback(ctx, data);
       break;
     case 'tu':
-      if (data === 'tu:show') await tutorialsHome(ctx);
+      if (data === 'tu:show') { await ctx.answer(); await tutorialsHome(ctx); }
       break;
     case 'ai':
-      if (data === 'ai:show') await aiHelp(ctx);
+      if (data === 'ai:show') { await ctx.answer(); await aiHelp(ctx); }
       break;
     case 'ad': {
       if (!ctx.isOwner && !ctx.isAdmin) {
         await ctx.answer('❌ 无管理员权限', true);
         return;
       }
+      await ctx.answer();
       const op = data.split(':')[1];
       if (op === 'panel') await adminPanel(ctx);
       else if (op === 'stats') await cmdStats(ctx);
       else if (op === 'reload') await cmdReload(ctx);
+      break;
+    }
+    case 'ads': {
+      if (!ctx.isOwner && !ctx.isAdmin) {
+        await ctx.answer('❌ 无管理员权限', true);
+        break;
+      }
+      await ctx.answer();
+      const op = data.split(':')[1];
+      if (op === 'show' || op === undefined) await adsPanel(ctx);
+      else if (op === 'push') await adsPush(ctx);
+      else if (op === 'preview') await adsPreview(ctx);
+      else if (op === 'edit') await adsEdit(ctx);
       break;
     }
     default:

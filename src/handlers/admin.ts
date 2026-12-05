@@ -1,10 +1,11 @@
 import type { Ctx } from '../ctx';
 import { getConfig, resetConfig, setConfigOverlay } from '../config';
-import { addPoints, ban, createOrder, getStats, unban } from '../db';
+import { addPoints, ban, createOrder, getStats, localDate, unban } from '../db';
 import { btn } from '../telegram';
 import { esc, fmt } from '../utils/text';
 import { genOrderCodes } from '../utils/tokens';
 import type { Env } from '../env';
+import { tzOffsetHours } from '../env';
 
 /** 管理面板 */
 export async function adminPanel(ctx: Ctx): Promise<void> {
@@ -20,11 +21,13 @@ export async function adminPanel(ctx: Ctx): Promise<void> {
       `<code>/notify id 文案</code>　私聊推送\n` +
       `<code>/cfg</code>　　查看配置\n` +
       `<code>/setjson {...}</code>　更新配置\n` +
-      `<code>/reload</code>　重载配置\n` +
+      `<code>/reload</code>　重置为默认配置\n` +
+      `<code>/ad</code>　　群广告推送\n` +
       `<code>/log</code>　操作日志`,
     {
       inlineKeyboard: [
-        [btn('📊 统计', 'ad:stats'), btn('🔧 重载配置', 'ad:reload')],
+        [btn('📊 统计', 'ad:stats'), btn('♻️ 重置配置', 'ad:reload')],
+        [btn('📣 广告推送', 'ads:show')],
         [btn('⬅ 返回主菜单', 'menu:main')],
       ],
     }
@@ -33,7 +36,7 @@ export async function adminPanel(ctx: Ctx): Promise<void> {
 
 /** /stats */
 export async function cmdStats(ctx: Ctx): Promise<void> {
-  const s = await getStats(ctx.env.DB);
+  const s = await getStats(ctx.env.DB, localDate(new Date(), tzOffsetHours(ctx.env)));
   await ctx.reply(
     [
       `📊 <b>运行统计</b>`,
@@ -57,6 +60,7 @@ export async function cmdBan(ctx: Ctx): Promise<void> {
   }
   const reason = parts.slice(1).join(' ') || '无';
   await ban(ctx.env.DB, 'user', id, reason, ctx.from!.id);
+  await ctx.env.KV.delete(`ban:user:${id}`).catch(() => { /* 缓存失效失败不影响拉黑 */ });
   await ctx.reply(`🚫 已将用户 <b>${id}</b> 加入黑名单。原因：${esc(reason)}`);
   await appendLog(ctx.env, `🚫 拉黑 ${id}（${reason}）by ${ctx.from!.id}`);
 }
@@ -70,6 +74,7 @@ export async function cmdUnban(ctx: Ctx): Promise<void> {
     return;
   }
   await unban(ctx.env.DB, 'user', id);
+  await ctx.env.KV.delete(`ban:user:${id}`).catch(() => { /* 缓存失效失败不影响解封 */ });
   await ctx.reply(`✅ 已解除用户 <b>${id}</b> 的黑名单。`);
   await appendLog(ctx.env, `✅ 解封 ${id} by ${ctx.from!.id}`);
 }
@@ -130,7 +135,7 @@ export async function cmdSetJson(ctx: Ctx): Promise<void> {
 /** /reload 重置为默认配置 */
 export async function cmdReload(ctx: Ctx): Promise<void> {
   await resetConfig(ctx.env);
-  await getConfig(ctx.env); // 重新填充 KV 缓存
+  // resetConfig 会删除 KV 覆盖层，下一次 getConfig 自然读取默认值
   await ctx.reply('✅ 配置已重置为默认值。');
   if (ctx.from) await appendLog(ctx.env, `🔧 重置配置 by ${ctx.from.id}`);
 }
@@ -158,16 +163,22 @@ export async function cmdBroadcast(ctx: Ctx): Promise<void> {
     return;
   }
   const jobId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  await ctx.env.TASK_QUEUE.send({
-    type: 'broadcast',
-    id: jobId,
-    msgId: jobId,
-    ids,
-    text: arg.trim(),
-    parseMode: undefined,
-  });
-  if (ctx.from) await appendLog(ctx.env, `📣 发起群发给 ${ids.length} 人（${jobId}）by ${ctx.from.id}`);
-  await ctx.reply(`📣 已加入队列：将向 <b>${ids.length}</b> 位用户群发。任务 ID：<code>${jobId}</code>`);
+  // 拆分为小批次，避免单条 Queue 消息过大、单个 Worker 调用 subrequest 超限。
+  const CHUNK = 30;
+  const chunks: number[][] = [];
+  for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
+  for (let i = 0; i < chunks.length; i++) {
+    await ctx.env.TASK_QUEUE.send({
+      type: 'broadcast',
+      id: `${jobId}-${i + 1}`,
+      msgId: jobId,
+      ids: chunks[i],
+      text: arg.trim(),
+      parseMode: undefined,
+    });
+  }
+  if (ctx.from) await appendLog(ctx.env, `📣 发起群发给 ${ids.length} 人（${jobId}，${chunks.length} 批）by ${ctx.from.id}`);
+  await ctx.reply(`📣 已加入队列：将向 <b>${ids.length}</b> 位用户群发，共 ${chunks.length} 批。任务 ID：<code>${jobId}</code>`);
 }
 
 /** /notify <用户ID> <文案> */

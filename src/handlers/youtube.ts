@@ -187,8 +187,8 @@ async function fetchVideosForId(id: string): Promise<{ entries: RssEntry[]; reso
 async function fetchVideosFromChannelPage(id: string): Promise<RssEntry[]> {
   const urls = [
     `https://www.youtube.com/channel/${id}/videos`,
-    `https://www.youtube.com/@${id}/videos`,
   ];
+  // 频道 ID（UC…）不是 handle，@${id}/videos 形式无效，已移除
   for (const u of urls) {
     try {
       const res = await fetch(u, { headers: YT_HEADERS });
@@ -359,8 +359,8 @@ export async function cmdYouTube(ctx: Ctx): Promise<void> {
       );
       return;
     }
-    // 逐个候选实测 RSS 验证（最多 30 个，防止超时）
-    const list = [...candidates].slice(0, 30);
+    // 逐个候选实测 RSS 验证（最多 10 个，避免 Workers subrequest 超限）
+    const list = [...candidates].slice(0, 10);
     for (const id of list) {
       let ok = false;
       let latestTitle = '';
@@ -433,7 +433,8 @@ export async function cmdYouTube(ctx: Ctx): Promise<void> {
       `　<code>/youtube announce</code> 在群里绑定推送`,
       `　<code>/youtube test</code> 测试推送最新视频`,
       `　<code>/youtube check</code> 手动检查一次`,
+      `　<code>/youtube id UC…</code> 设置频道 ID 并验证`,
     ].join('\n'),
-    { inlineKeyboard: [[{ text: '🏠 打开频道', url: cfg.youtube.channelUrl }]] }
+    { inlineKeyboard: [[{ text: '🏠 打开频道', url: cfg.youtube.channelUrl || cfg.tutorials.channelUrl }]] }
   );
 }

@@ -85,6 +85,7 @@ export async function handleToolsCallback(ctx: Ctx, data: string): Promise<void>
 
   switch (op) {
     case 'show':
+      await ctx.answer();
       await showTools(ctx);
       return;
     case 'b64': {
@@ -94,6 +95,7 @@ export async function handleToolsCallback(ctx: Ctx, data: string): Promise<void>
         await setPending(ctx.env, ctx.from.id, { t: 'base64', d: mode });
         await ctx.answer(mode === 'encode' ? '✅ 请发送要编码的文本' : '✅ 请发送要解码的 Base64', true);
       } else {
+        await ctx.answer();
         await ctx.keypad('🔐 Base64 操作：', [
           [btn('⬆️ 编码', 'tl:b64:encode'), btn('⬇️ 解码', 'tl:b64:decode')],
           [btn('⬅ 返回工具箱', 'tl:show')],
@@ -107,6 +109,7 @@ export async function handleToolsCallback(ctx: Ctx, data: string): Promise<void>
         await setPending(ctx.env, ctx.from.id, { t: 'json', d });
         await ctx.answer('✅ 请发送 JSON 内容', true);
       } else {
+        await ctx.answer();
         await ctx.keypad('🧾 JSON 操作：', [
           [btn('🪄 格式化', 'tl:json:beautify'), btn('🗜️ 压缩', 'tl:json:minify')],
           [btn('⬅ 返回工具箱', 'tl:show')],
@@ -121,6 +124,7 @@ export async function handleToolsCallback(ctx: Ctx, data: string): Promise<void>
         await setPending(ctx.env, ctx.from.id, { t: 'url', d: mode });
         await ctx.answer(mode === 'encode' ? '✅ 请发送要编码的文本' : '✅ 请发送要解码的 URL', true);
       } else {
+        await ctx.answer();
         await ctx.keypad('🔗 URL 操作：', [
           [btn('⬆️ 编码', 'tl:url:encode'), btn('⬇️ 解码', 'tl:url:decode')],
           [btn('⬅ 返回工具箱', 'tl:show')],

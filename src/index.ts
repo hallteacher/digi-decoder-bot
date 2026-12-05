@@ -69,7 +69,7 @@ export default {
         ).bind(`yt-error:${Date.now()}`, msg.slice(0, 500)).run();
       } catch { /* 忽略 */ }
     }
-    // 定期把用户数据备份到 R2（每月 1 日 05:00 Asia/Shanghai 触发）
+    // 定期把用户数据备份到 R2（每月 1 日 05:00 UTC，即北京时间 13:00）
     // 注意：R2 是可选绑定，未配置时跳过备份
     if (!env.R2_BUCKET) return;
     // 月度去重：无论 cron 触发多少次，每月只备份一次

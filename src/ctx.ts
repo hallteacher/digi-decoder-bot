@@ -37,6 +37,8 @@ export interface Ctx {
   isGroup: boolean;
   isAdmin: boolean;
   isOwner: boolean;
+  /** 本次更新是否首次创建用户（用于邀请奖励只奖励新用户） */
+  isNewUser: boolean;
   reply(text: string, opts?: ReplyOpts): Promise<void>;
   sendTo(chatId: number | string, text: string, opts?: ReplyOpts): Promise<void>;
   answer(text?: string, alert?: boolean): Promise<void>;
@@ -79,10 +81,17 @@ export function makeCtx(env: Env, update: TgUpdate): Ctx {
     if (query?.message && update.callback_query) {
       // 回调模式：编辑原消息；若原消息就是文本，直接 edit
       const target = query.message;
-      await bot.editMessageText(target.chat.id, target.message_id, t, {
-        ...common,
-        ...(kb ? { reply_markup: kb } : {}),
-      });
+      try {
+        await bot.editMessageText(target.chat.id, target.message_id, t, {
+          ...common,
+          ...(kb ? { reply_markup: kb } : {}),
+        });
+      } catch (e) {
+        // 用户点击“刷新”时内容可能完全没变，Telegram 会返回
+        // “message is not modified”。这不是错误，直接忽略即可。
+        if (e instanceof Error && /message is not modified/i.test(e.message)) return;
+        throw e;
+      }
       return;
     }
     if (msg) {
@@ -128,6 +137,7 @@ export function makeCtx(env: Env, update: TgUpdate): Ctx {
     isGroup,
     isAdmin,
     isOwner,
+    isNewUser: false,
     reply,
     sendTo,
     answer,

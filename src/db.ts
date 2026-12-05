@@ -34,12 +34,17 @@ export interface TutorialRow {
   created_at: string;
 }
 
-/** 确保用户存在并记录最近活跃信息；返回用户行 */
+export interface EnsureUserResult {
+  user: UserRow;
+  isNew: boolean;
+}
+
+/** 确保用户存在并记录最近活跃信息；同时返回是否为本次新建 */
 export async function ensureUser(
   db: D1Database,
   user: TgUser,
   chatId?: number
-): Promise<UserRow> {
+): Promise<EnsureUserResult> {
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const existing = await getUser(db, user.id);
   if (existing) {
@@ -52,7 +57,7 @@ export async function ensureUser(
       )
       .bind(user.username ?? null, user.first_name, user.last_name ?? null, user.language_code ?? null, chatId ?? null, now, user.id)
       .run();
-    return (await getUser(db, user.id))!;
+    return { user: (await getUser(db, user.id))!, isNew: false };
   }
 
   await db
@@ -62,7 +67,7 @@ export async function ensureUser(
     )
     .bind(user.id, user.username ?? null, user.first_name, user.last_name ?? null, user.language_code ?? null, chatId ?? null, now, now)
     .run();
-  return (await getUser(db, user.id))!;
+  return { user: (await getUser(db, user.id))!, isNew: true };
 }
 
 export async function getUser(db: D1Database, id: number): Promise<UserRow | null> {
@@ -121,12 +126,13 @@ export async function dbDoCheckin(
   db: D1Database,
   userId: number,
   date: string,
-  baseReward: number
+  baseReward: number,
+  tzOffsetHours = 8
 ): Promise<CheckinResult> {
   if (await hasCheckedToday(db, userId, date)) {
-    return { points: 0, streak: await getCurrentStreak(db, userId), bonus: 0, firstTime: false };
+    return { points: 0, streak: await getCurrentStreak(db, userId, tzOffsetHours), bonus: 0, firstTime: false };
   }
-  const prevStreak = await getCurrentStreak(db, userId);
+  const prevStreak = await getCurrentStreak(db, userId, tzOffsetHours);
   const streak = prevStreak + 1;
   await db
     .prepare('INSERT INTO checkins (user_id, date, points, streak) VALUES (?, ?, ?, ?)')
@@ -143,7 +149,7 @@ export async function dbDoCheckin(
 }
 
 /** 计算当前连续签到天数（含今天；若今天未签则从昨天起算） */
-export async function getCurrentStreak(db: D1Database, userId: number): Promise<number> {
+export async function getCurrentStreak(db: D1Database, userId: number, tzOffsetHours = 8): Promise<number> {
   const ONE_DAY = 86400000;
   const today = new Date();
   const res = await db
@@ -153,10 +159,10 @@ export async function getCurrentStreak(db: D1Database, userId: number): Promise<
   const dates = new Set((res.results ?? []).map((r) => r.date));
 
   let cursor = today;
-  if (!dates.has(localDate(cursor))) cursor = new Date(today.getTime() - ONE_DAY);
+  if (!dates.has(localDate(cursor, tzOffsetHours))) cursor = new Date(today.getTime() - ONE_DAY);
   let streak = 0;
   for (let i = 0; i < 60; i++) {
-    if (dates.has(localDate(cursor))) {
+    if (dates.has(localDate(cursor, tzOffsetHours))) {
       streak++;
       cursor = new Date(cursor.getTime() - ONE_DAY);
     } else break;
@@ -294,14 +300,14 @@ export async function unban(db: D1Database, targetType: 'user' | 'chat', targetI
 
 // ---------------- 统计 ----------------
 
-export async function getStats(db: D1Database) {
+export async function getStats(db: D1Database, today: string = localDate()) {
   const users = await db.prepare('SELECT COUNT(*) AS n, SUM(points) AS pts FROM users').first<{ n: number; pts: number | null }>();
-  const today = await db.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM checkins WHERE date = date('now')").first<{ n: number }>();
+  const todayCheckins = await db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM checkins WHERE date = ?').bind(today).first<{ n: number }>();
   const orders = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amt FROM orders WHERE status = 'unused'").first<{ n: number; amt: number }>();
   return {
     users: users?.n ?? 0,
     points: users?.pts ?? 0,
-    todayCheckins: today?.n ?? 0,
+    todayCheckins: todayCheckins?.n ?? 0,
     unusedOrders: orders?.n ?? 0,
     unusedPoints: orders?.amt ?? 0,
   };
@@ -350,6 +356,14 @@ export async function getActiveCampaign(db: D1Database): Promise<LuckyCampaignRo
     .first<LuckyCampaignRow>();
   return row ?? null;
 }
+/** 最近一次已开奖活动：开奖后补抽 / 中奖名单 / 发货管理仍需要访问它 */
+export async function getLatestDrawnCampaign(db: D1Database): Promise<LuckyCampaignRow | null> {
+  const row = await db
+    .prepare("SELECT * FROM lucky_campaigns WHERE status = 'drawn' ORDER BY id DESC LIMIT 1")
+    .first<LuckyCampaignRow>();
+  return row ?? null;
+}
+
 
 export async function getCampaign(db: D1Database, id: number): Promise<LuckyCampaignRow | null> {
   const row = await db.prepare('SELECT * FROM lucky_campaigns WHERE id = ?').bind(id).first<LuckyCampaignRow>();
@@ -416,12 +430,13 @@ export async function drawCampaign(
   db: D1Database,
   campaign: LuckyCampaignRow,
   month: string,
-  drawCount: number
+  drawCount: number,
+  excludeIds: number[] = []
 ): Promise<{ id: number; first_name: string | null; username: string | null }[]> {
   const existing = await campaignWinners(db, campaign.id);
   const existingIds = new Set(existing.map((w) => w.user_id));
   const eligible = await getEligibleUsers(db, campaign, month);
-  const pool = eligible.filter((u) => !existingIds.has(u.id));
+  const pool = eligible.filter((u) => !existingIds.has(u.id) && !excludeIds.includes(u.id));
   // 洗牌
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -445,17 +460,27 @@ export async function finalizeCampaign(db: D1Database, campaign: LuckyCampaignRo
     .run();
 }
 
-/** 补抽：移除最后一名中奖者并补抽一名 */
+/** 补抽：先确认有可替换的人选，再删除最后一名中奖者，避免补抽失败后少一名中奖者 */
 export async function redrawLast(db: D1Database, campaign: LuckyCampaignRow, month: string): Promise<{ removed: number; added: { id: number; first_name: string | null; username: string | null }[] }> {
   const winners = await campaignWinners(db, campaign.id);
-  let removed = 0;
-  if (winners.length > 0) {
-    const last = winners[winners.length - 1];
-    const r = await db.prepare('DELETE FROM lucky_winners WHERE id = ?').bind(last.id).run();
-    removed = r.meta?.changes ?? 0;
-  }
-  const added = await drawCampaign(db, campaign, month, 1);
-  return { removed, added };
+  if (winners.length === 0) return { removed: 0, added: [] };
+
+  const last = winners[winners.length - 1];
+  const existingIds = new Set(winners.map((w) => w.user_id));
+  const eligible = await getEligibleUsers(db, campaign, month);
+  const pool = eligible.filter((u) => !existingIds.has(u.id) && u.id !== last.user_id);
+  if (pool.length === 0) return { removed: 0, added: [] };
+
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  const r = await db.prepare('DELETE FROM lucky_winners WHERE id = ?').bind(last.id).run();
+  await db
+    .prepare('INSERT OR IGNORE INTO lucky_winners (campaign_id, user_id, prize) VALUES (?, ?, ?)')
+    .bind(campaign.id, picked.id, campaign.prize)
+    .run();
+  return {
+    removed: r.meta?.changes ?? 0,
+    added: [{ id: picked.id, first_name: picked.first_name, username: picked.username }],
+  };
 }
 
 /** 标记发货 */

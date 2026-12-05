@@ -14,6 +14,8 @@ import {
   cmdBroadcast,
   cmdNotify,
 } from './admin';
+import { cmdAd } from './ads';
+
 
 /** 包一层权限校验 */
 function requireAdmin(h: CommandHandler): CommandHandler {
@@ -39,6 +41,7 @@ export const ADMIN_COMMANDS: Record<string, CommandHandler> = {
   log: requireAdmin(cmdLog),
   broadcast: requireAdmin(cmdBroadcast),
   notify: requireAdmin(cmdNotify),
+  ad: requireAdmin(cmdAd),
 };
 
 /** 全量命令表 */

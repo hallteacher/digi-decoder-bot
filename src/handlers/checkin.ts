@@ -1,6 +1,6 @@
 ﻿import type { Ctx } from '../ctx';
 import { getConfig } from '../config';
-import { addPoints, dbDoCheckin, getUser, localDate, monthCheckinCount } from '../db';
+import { addPoints, dbDoCheckin, getActiveCampaign, getCurrentStreak, getUser, localDate, monthCheckinCount } from '../db';
 import { tzOffsetHours } from '../env';
 import { fmt } from '../utils/text';
 import { btn } from '../telegram';
@@ -12,18 +12,22 @@ export async function checkinHome(ctx: Ctx): Promise<void> {
   const cfg = await getConfig(ctx.env);
   const tz = tzOffsetHours(ctx.env);
   const user = await getUser(ctx.env.DB, ctx.from.id);
+  const streak = await getCurrentStreak(ctx.env.DB, ctx.from.id, tz);
+  const camp = await getActiveCampaign(ctx.env.DB);
+
   const month = localDate(new Date(), tz).slice(0, 7);
   const monthCount = await monthCheckinCount(ctx.env.DB, ctx.from.id, month);
 
   const text = [
     `📝 <b>每日签到</b>`,
     ``,
-    `🔥 连续签到：<b>${fmt(user?.total_checkins ?? 0)}</b> 天（累计）`,
+    `🔥 当前连续签到：<b>${fmt(streak)}</b> 天`,
+    `📌 累计签到：<b>${fmt(user?.total_checkins ?? 0)}</b> 天`,
     `📅 本月签到：<b>${fmt(monthCount)}</b> 天`,
     `💰 当前${cfg.brand.pointsName}：<b>${fmt(user?.points ?? 0)}</b>`,
     ``,
     `🎁 连签奖励：` + cfg.checkin.streakBonuses.map((s) => `${s.days}天+${s.points}`).join('，'),
-    `🎟 本月签到满 5 天可参与「幸运粉丝」抽奖`,
+    camp ? `🎟 本月签到满 ${camp.min_checkins} 天可参与「幸运粉丝」抽奖` : `🎁 幸运粉丝活动暂未开启`,
   ].join('\n');
 
   await ctx.reply(text, {
@@ -83,7 +87,7 @@ export async function doCheckin(ctx: Ctx): Promise<void> {
 
   const tz = tzOffsetHours(ctx.env);
   const date = localDate(new Date(), tz);
-  const res = await dbDoCheckin(ctx.env.DB, ctx.from.id, date, cfg.checkin.rewardPoints);
+  const res = await dbDoCheckin(ctx.env.DB, ctx.from.id, date, cfg.checkin.rewardPoints, tz);
 
   if (!res.firstTime) {
     const user = await getUser(ctx.env.DB, ctx.from.id);

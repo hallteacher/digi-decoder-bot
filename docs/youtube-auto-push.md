@@ -183,7 +183,7 @@ await env.KV.put(LAST_ID_KEY, newest.videoId);
 ```
 
 - `*/30 * * * *` → 每 30 分钟：**YouTube 新视频检查**
-- `0 5 1 * *` → 每月 1 日 05:00：月度 R2 备份
+- `0 5 1 * *` → 每月 1 日 05:00 UTC（北京时间 13:00）：月度 R2 备份
 
 ### 7.3 `scheduled` 入口（`src/index.ts`）
 

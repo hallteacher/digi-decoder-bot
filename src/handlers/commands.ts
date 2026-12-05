@@ -13,6 +13,7 @@ import { tutorialsHome } from './tutorials';
 import { cmdLucky } from './lucky';
 import { cmdYouTube } from './youtube';
 import { clearPending } from './tools';
+import { clearAdPending } from './ads';
 
 export type CommandHandler = (ctx: Ctx) => Promise<void>;
 
@@ -25,7 +26,7 @@ export const cmdStart: CommandHandler = async (ctx) => {
   const payload = ctx.arg.trim();
 
   let joinNote = '';
-  if (payload.startsWith('ref_')) {
+  if (ctx.isNewUser && payload.startsWith('ref_')) {
     const inviterId = Number(payload.slice(4));
     if (Number.isInteger(inviterId) && inviterId > 0 && inviterId !== ctx.from.id) {
       const r = await registerInvite(
@@ -78,6 +79,7 @@ export const cmdHelp: CommandHandler = async (ctx) => {
 /** /cancel 清除待处理工具状态 */
 export const cmdCancel: CommandHandler = async (ctx) => {
   if (ctx.from) await clearPending(ctx.env, ctx.from.id);
+  if (ctx.from) await clearAdPending(ctx.env, ctx.from.id);
   await ctx.reply('已取消当前操作。', { inlineKeyboard: [[btn('⬅ 返回主菜单', 'menu:main')]] });
 };
 
@@ -103,7 +105,13 @@ export const cmdUrl: CommandHandler = async (ctx) => {
   const m = raw.match(/^(enc(ode)?|dec(ode)?)\s+([\s\S]+)$/i);
   const mode = m ? (/^de/i.test(m[1]) ? 'decode' : 'encode') : 'encode';
   const data = m ? m[4] : raw;
-  const out = mode === 'encode' ? encodeURIComponent(data) : (() => { try { return decodeURIComponent(data); } catch { throw new Error('URL 解码失败：内容不是合法的百分号编码'); } })();
+  let out = '';
+  try {
+    out = mode === 'encode' ? encodeURIComponent(data) : (() => { try { return decodeURIComponent(data); } catch { throw new Error('URL 解码失败：内容不是合法的百分号编码'); } })();
+  } catch (e) {
+    await ctx.reply(`⚠️ ${e instanceof Error ? e.message : '处理失败'}`);
+    return;
+  }
   try {
     await ctx.reply(`<b>${mode === 'encode' ? '编码' : '解码'}结果：</b>\n<code>${esc(out.slice(0, 3800))}</code>`);
   } catch (e) {

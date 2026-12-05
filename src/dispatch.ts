@@ -6,6 +6,7 @@ import { getConfig } from './config';
 import { handleCallback } from './handlers/callbacks';
 import { ALL_COMMANDS } from './handlers/adminCommands';
 import { getPending, handleToolInput } from './handlers/tools';
+import { getAdPending, handleAdInput } from './handlers/ads';
 import { cmdAI } from './handlers/aiChat';
 import { btn } from './telegram';
 import type { TgUpdate } from './telegram-types';
@@ -29,7 +30,8 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   // 注册用户 & 更新活跃
   if (ctx.from) {
     try {
-      await ensureUser(env.DB, ctx.from, ctx.chat?.id);
+      const ensured = await ensureUser(env.DB, ctx.from, ctx.chat?.id);
+      ctx.isNewUser = ensured.isNew;
     } catch {
       /* 注册失败不影响处理 */
     }
@@ -94,6 +96,11 @@ async function handleMessage(ctx: ReturnType<typeof makeCtx>): Promise<void> {
       await handleToolInput(ctx, text);
       return;
     }
+  }
+  const adPending = ctx.from ? await getAdPending(ctx.env, ctx.from.id) : false;
+  if (adPending && text) {
+    await handleAdInput(ctx, text);
+    return;
   }
   if (!text) return;
 

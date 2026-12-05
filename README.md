@@ -29,6 +29,7 @@
 ├── 🎁 幸运粉丝（每月抽奖送奖品，完整活动管理）
 ├── 🔥 签到排行
 ├── 🎁 邀请奖励
+├── 📣 群广告推送（管理员）
 ├── ❓ 帮助
 └── ⚙️ 管理面板（仅管理员）
 ```
@@ -138,6 +139,24 @@
 - 好友通过链接注册：**好友 +20、你 +35** 解码点（可在 config 调整）
 - 防重复：同一好友只结算一次，自己邀请自己无效
 
+## 📣 群广告推送（管理员）
+
+把机器人拉进目标群，在群里发送 **`/ad announce`** 绑定；然后保存文案并推送一次：
+
+| 命令 | 说明 |
+| --- | --- |
+| `/ad` | 打开广告推送面板（管理面板也有「📣 广告推送」按钮） |
+| `/ad set 文案` | 保存 / 替换固定广告文案，支持换行、表情和链接 |
+| `/ad edit` | 打开文案编辑窗口，点按钮后直接发送文案即可自动保存 |
+| `/ad preview` | 预览实际推送效果 |
+| `/ad push` | 推送到目标群一次 |
+| `/ad announce` | 在目标群里绑定广告专属群 |
+| `/ad clear` | 清空文案 |
+
+目标群优先级：**广告专属群 → YouTube 通知群 → 幸运粉丝公告群**。  
+如果没有单独绑定广告群，会自动复用已经绑定的通知群。
+
+
 ## ⚙️ 管理面板
 
 入口：`/admin` 或主菜单「⚙️ 管理面板」（仅管理员可见）
@@ -150,8 +169,9 @@
 | `/gencode 面值 数量` | 批量生成兑换码，用户 `/redeem 码` 核销 |
 | `/broadcast 文案` | 通过队列群发全部用户 |
 | `/notify 用户ID 文案` | 单人私聊推送 |
+| `/ad ...` | 群广告推送（见上文） |
 | `/lucky ...` | 幸运粉丝活动管理（见上文） |
-| `/cfg` / `/setjson {...}` / `/reload` | 查看配置 / 热更新配置（KV 持久化，无需重新部署）/ 重载 |
+| `/cfg` / `/setjson {...}` / `/reload` | 查看配置 / 热更新配置（KV 持久化，无需重新部署）/ 重置为默认配置 |
 | `/log` | 查看操作日志 |
 | `/tutorial` | （教程已改直连 YouTube，此命令仅保留面板入口） |
 
@@ -177,7 +197,7 @@ npx wrangler queues create bot-queue
 
 ### 3. 建表（D1 控制台粘贴执行）
 
-Cloudflare 控制台 → Workers & Pages → D1 → `digi-decoder-db` → **控制台**，执行 `migrations/` 目录下两个 SQL 文件的全部内容（`0001_init.sql` + `0002_lucky.sql`）。
+Cloudflare 控制台 → Workers & Pages → D1 → `digi-decoder-db` → **控制台**，执行 `migrations/` 目录下所有 SQL 文件的全部内容（`0001_init.sql` + `0002_lucky.sql` + `0003_settings.sql`）。
 
 > 💡 若本机 `npx wrangler d1 migrations apply --remote` 报 `SQLITE_AUTH`，直接用网页控制台建表最稳妥。
 
@@ -218,6 +238,8 @@ npm run dev                             # http://localhost:8787
 | `tutorials.channelUrl` | 教程中心 YouTube 频道地址 |
 | `tutorials.categories` | 教程分类按钮列表 |
 | `lucky` | 幸运粉丝活动默认参数 |
+| `ads` | 群广告推送：固定文案 / 专属广告群 / 启用开关 |
+
 
 线上临时调整可用管理员命令 `/setjson {...}` 热更新（存 KV，无需重新部署）。
 

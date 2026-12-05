@@ -9,6 +9,7 @@ export interface BotConfig {
   tools: { enabled: string[]; moreTools: { label: string; url: string; }[]; };
   tutorials: { channelUrl: string; categories: string[]; };
   youtube: { channelUrl: string; announceChatId: string; };
+  ads: { enabled: boolean; text: string; announceChatId: string; };
   lucky: { enabled: boolean; prize: string; winners: number; drawDay: number; note: string; announceChatId: string; };
   limits: { maxTextLen: number; };
 }
@@ -40,6 +41,8 @@ export const DEFAULT_CONFIG: BotConfig = {
     channelUrl: 'https://www.youtube.com/@DECODING-w7d',
     announceChatId: '',
   },
+  ads: { enabled: true, text: '', announceChatId: '' },
+
   lucky: { enabled: true, prize: '充电器', winners: 2, drawDay: 1, note: '当月签到满 5 天即自动获得抽奖资格。', announceChatId: '' },
   limits: { maxTextLen: 2000 },
 };
@@ -66,7 +69,20 @@ export async function getConfig(env: Env): Promise<BotConfig> {
 }
 
 export async function setConfigOverlay(env: Env, overlay: Record<string, unknown>): Promise<void> {
-  await env.KV.put(CONFIG_KV_KEY, JSON.stringify(overlay));
+  // 先读取已有覆盖层并做深合并，避免 /lucky announce、/youtube announce、
+  // /setjson 等操作互相覆盖（例如绑定幸运粉丝公告群后把 YouTube 通知群冲掉）。
+  let base: Record<string, unknown> = {};
+  try {
+    const raw = await env.KV.get(CONFIG_KV_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (isPlainObject(parsed)) base = parsed;
+    }
+  } catch {
+    /* 覆盖层损坏时从空对象开始，不影响本次写入 */
+  }
+  const merged = deepMerge(base, overlay);
+  await env.KV.put(CONFIG_KV_KEY, JSON.stringify(merged));
 }
 
 export async function resetConfig(env: Env): Promise<void> {
